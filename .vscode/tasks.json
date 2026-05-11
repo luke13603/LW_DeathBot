@@ -1,0 +1,22 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build LastWarBot",
+            "type": "shell",
+            "command": "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe",
+            "args": [
+                "/EHsc",
+                "/std:c++17",
+                "/I", "C:/opencv/build/include",
+                "${workspaceFolder}/src/main.cpp",
+                "/Fe:${workspaceFolder}/src/LastWarBot.exe",
+                "/link",
+                "/LIBPATH:C:/opencv/build/x64/vc16/lib",
+                "opencv_world4100.lib"
+            ],
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": ["$msCompile"]
+        }
+    ]
+}

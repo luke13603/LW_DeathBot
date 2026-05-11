@@ -1,0 +1,237 @@
+# LW_DeathBot — Last War Survival Automation Bot
+
+A C++ bot that connects to BlueStacks via ADB and automatically finds and attacks enemy bases in Last War Survival. The bot grinds a single base to zero HP, then finds a new target and repeats.
+
+---
+
+## How It Works
+
+The bot runs a **Finite State Machine** loop:
+
+```
+FIND_TARGET → VERIFY_TARGET → ATTACK → CHECK_HP → (repeat or TARGET_DEAD)
+```
+
+1. **FIND_TARGET** — Scans the map using OpenCV template matching to find enemy base icons
+2. **VERIFY_TARGET** — Uses Tesseract OCR to read the popup and match clan tags / player names
+3. **ATTACK** — Taps the ⚔️ attack button, reads the march timer via OCR, taps March, then waits the exact march duration
+4. **CHECK_HP** — Re-taps the base to check if the attack button is still present (base alive) or gone (base destroyed)
+5. **TARGET_DEAD** — Closes popup and goes back to FIND_TARGET
+
+---
+
+## Tech Stack
+
+| Tool | Version | Purpose |
+|---|---|---|
+| C++ (MSVC) | 19.44 | Main bot language |
+| OpenCV | 4.10.0 | Template matching, screenshot analysis |
+| Tesseract | 5.4.0 | OCR — reads player names, clan tags, march timers |
+| ADB | Latest | Controls BlueStacks — sends taps, swipes, captures screenshots |
+| BlueStacks | Latest | Android emulator running Last War Survival |
+| VS Code | Latest | IDE with C++ extension |
+
+---
+
+## Project Structure
+
+```
+LW_DeathBot/
+├── .vscode/
+│   ├── c_cpp_properties.json    ← IntelliSense config (OpenCV include path)
+│   └── tasks.json               ← Build task config
+└── src/
+    ├── main.cpp                 ← Bot source code
+    ├── LastWarBot.exe           ← Compiled bot
+    ├── opencv_world4100.dll     ← OpenCV runtime
+    ├── attack_button.png        ← Template: red ⚔️ button in base popup
+    ├── march_button.png         ← Template: blue March button
+    ├── base_icon.png            ← Template: enemy base on map
+    ├── base_icon2.png           ← Template: second base style
+    ├── squad1_slot.png          ← Template: Squad 1 portrait
+    └── stamina_area.png         ← Template: stamina bar region
+```
+
+---
+
+## Installation
+
+### Prerequisites
+- Windows 10/11
+- BlueStacks installed with Last War Survival
+- Admin PowerShell for PATH changes
+
+### 1 — ADB
+```powershell
+curl.exe -L -o "$env:TEMP\platform-tools.zip" "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+Expand-Archive -Path "$env:TEMP\platform-tools.zip" -DestinationPath "C:\adb" -Force
+```
+Add `C:\adb\platform-tools` to system PATH.
+
+### 2 — OpenCV
+```powershell
+curl.exe -L -o "$env:TEMP\opencv.exe" "https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-windows.exe"
+Start-Process -FilePath "$env:TEMP\opencv.exe" -ArgumentList "-o`"C:\`" -y" -Wait
+```
+
+### 3 — Visual Studio Build Tools (C++ compiler)
+```powershell
+curl.exe -L -o "$env:TEMP\buildtools.exe" "https://aka.ms/vs/17/release/vs_buildtools.exe"
+Start-Process -FilePath "$env:TEMP\buildtools.exe" -ArgumentList "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" -Wait
+```
+
+### 4 — Tesseract OCR
+Download the installer from:
+```
+https://github.com/UB-Mannheim/tesseract/releases
+```
+Install to `C:\Tesseract`. Copy all files from install location to `C:\Tesseract` if the installer puts them elsewhere.
+
+Verify:
+```powershell
+& "C:\Tesseract\tesseract.exe" --version
+```
+
+---
+
+## Building
+
+Open a **Command Prompt** terminal in VS Code and activate the MSVC environment:
+
+```cmd
+"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+```
+
+Then build:
+```cmd
+cd C:\Users\<you>\LW_DeathBot\src
+cl.exe /EHsc /std:c++17 /I "C:\opencv\build\include" main.cpp /Fe:LastWarBot.exe /link /LIBPATH:"C:\opencv\build\x64\vc16\lib" opencv_world4100.lib
+```
+
+---
+
+## Connecting BlueStacks
+
+### Enable ADB in BlueStacks
+1. Open BlueStacks → hamburger menu → Settings → Advanced
+2. Turn on **Android Debug Bridge (ADB)**
+
+### Connect
+```cmd
+C:\adb\platform-tools\adb.exe connect 127.0.0.1:5555
+C:\adb\platform-tools\adb.exe devices
+```
+
+Should show `127.0.0.1:5555 device`.
+
+### Test screenshot
+```cmd
+C:\adb\platform-tools\adb.exe exec-out screencap -p > screen.png
+
+test tap
+C:\adb\platform-tools\adb.exe shell input tap 450 300
+```
+
+---
+
+## Configuration
+
+Edit the top of `main.cpp` to set your targets:
+
+```cpp
+// Players WITH clan tags
+const std::vector<std::string> TARGET_CLAN_TAGS = { "[2CM]", "[ABC]" };
+
+// Players WITHOUT clan tags — use a unique substring of their name
+const std::vector<std::string> TARGET_NAMES = { "Douglasd", "kingming" };
+
+// Map coordinate zones to scan (in-game coordinates)
+const std::vector<std::pair<int,int>> COORDINATE_ZONES = {
+    {500, 500}, {510, 500}, {520, 500},
+    {500, 510}, {510, 510}, {520, 510}
+};
+
+// Screen resolution (check with: adb shell wm size)
+const int SCREEN_W = 900;
+const int SCREEN_H = 1600;
+```
+
+---
+
+## Template Images
+
+The bot uses OpenCV template matching to find UI elements. All templates must be cropped from actual in-game screenshots at the same resolution as your BlueStacks window.
+
+### How to crop templates
+1. Take a screenshot: `adb exec-out screencap -p > screen.png`
+2. Open in Paint
+3. Select and crop the target button/icon tightly
+4. Save as the correct filename in `src\`
+
+### Template match thresholds
+- Base icon detection: `0.60` (lower because bases vary in appearance)
+- Attack button: `0.80`
+- March button: `0.80`
+
+If the bot is missing targets, lower the threshold. If it's false-positiving, raise it.
+
+---
+
+## Running
+
+```cmd
+cd C:\Users\<you>\LW_DeathBot\src
+LastWarBot.exe
+```
+
+Press `Ctrl+C` to stop.
+
+---
+
+## Anti-Detection Features
+
+- **Coordinate jitter** — taps land within ±5px of target to avoid identical input patterns
+- **Random delays** — 80–180ms random sleep between actions
+- **Dynamic timing** — reads march timer via OCR and waits exactly that long instead of hardcoded delays
+
+---
+
+## Known Issues & Workarounds
+
+| Issue | Fix |
+|---|---|
+| `adb not recognized` | Add `C:\adb\platform-tools` to PATH, or use full path in code via `#define ADB` |
+| `error: closed` on screencap | Use `exec-out screencap -p >` instead of `screencap + pull` |
+| Template not found | Lower threshold to `0.55`, or re-crop template from current screenshot |
+| Bot taps wrong location | Adjust `+ offset` in tap coordinates for that state |
+| Teleport UI opens | Bot tapped empty map tile — adjust `CHECK_HP` tap coordinates |
+| BlueStacks black screen | Resize BlueStacks window, check display resolution in settings |
+| Tesseract headers missing | Use CLI approach: call `tesseract.exe` and read output `.txt` file |
+
+---
+
+## Current Bot Status
+
+| Feature | Status |
+|---|---|
+| ADB screenshot capture | ✅ Working |
+| Base icon detection | ✅ Working (score ~0.92) |
+| OCR target verification | ✅ Working |
+| Attack button detection | ✅ Working (score ~0.84) |
+| Dynamic march timer | ✅ Working |
+| March button detection | ✅ Working (score ~0.99) |
+| CHECK_HP loop | ✅ Working |
+| CHECK_HP tap position | 🔧 Being calibrated |
+| Coordinate zone navigation | ⬜ Not yet calibrated |
+| Stamina tracking | ⬜ Not yet implemented |
+| Multi-base style detection | ⬜ base_icon2.png needs adding |
+
+---
+
+## Next Steps
+
+1. Calibrate `CHECK_HP` tap position so it reliably opens the base popup
+2. Calibrate the in-game goto coordinate UI for faster map navigation
+3. Add stamina check — stop attacking when stamina drops below 10
+4. Add `base_icon2.png` for second base style detection
+5. Test full loop: find → verify → attack → check → repeat until base destroyed → find new target
