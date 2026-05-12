@@ -16,11 +16,11 @@
 // -------------------------------------------------------
 
 // Players WITH clan tags — bot looks for [TAG] in popup
-const std::vector<std::string> TARGET_CLAN_TAGS = { "[2CM]", "[ABC]" };
+const std::vector<std::string> TARGET_CLAN_TAGS = { "[2CM]", "[ABC]", "[12kk]" };
 
 // Players WITHOUT clan tags — just their name
 // Instead of full name, use a unique substring
-const std::vector<std::string> TARGET_NAMES = { "Douglasd", "kingming", "2fun4u" };
+const std::vector<std::string> TARGET_NAMES = { "Douglasd", "Big", "2fun4u", "Darth", "Home", "Eric tech", "Madjabi" };
 
 const std::vector<std::pair<int,int>> COORDINATE_ZONES = {
     {500, 500}, {510, 500}, {520, 500},
@@ -29,6 +29,8 @@ const std::vector<std::pair<int,int>> COORDINATE_ZONES = {
 
 const int SCREEN_W = 1600;
 const int SCREEN_H = 900;
+
+cv::Point g_lastBasePos = {-1, -1};
 
 // -------------------------------------------------------
 // Bot States
@@ -93,6 +95,33 @@ std::string ocrScreen(const std::string& imagePath = "screen.png") {
     system("C:\\Tesseract\\tesseract.exe ocr_input.png ocr_output --psm 6 quiet");
 
     // Read the output file
+    std::ifstream file("ocr_output.txt");
+    if (!file.is_open()) return "";
+    std::string text((std::istreambuf_iterator<char>(file)),
+                      std::istreambuf_iterator<char>());
+    file.close();
+    return text;
+}
+
+std::string ocrScreenTimer(const std::string& imagePath = "screen.png") {
+    cv::Mat screen = cv::imread(imagePath);
+    if (screen.empty()) return "";
+
+    int x = 110, y = 400, w = 150, h = 40;
+    int binThresh = 150;  // from trainer output
+
+    cv::Mat cropped = screen(cv::Rect(x, y, w, h));
+
+    cv::Mat upscaled, gray, blurred, thresh;
+    cv::resize(cropped, upscaled, cv::Size(), 3.0, 3.0, cv::INTER_CUBIC);
+    cv::cvtColor(upscaled, gray, cv::COLOR_BGR2GRAY);
+    cv::GaussianBlur(gray, blurred, cv::Size(3, 3), 0);
+    cv::threshold(blurred, thresh, binThresh, 255, cv::THRESH_BINARY_INV);
+
+    cv::imwrite("ocr_input.png", thresh);
+
+    system("C:\\Tesseract\\tesseract.exe ocr_input.png ocr_output --psm 8 -c tessedit_char_whitelist=0123456789: quiet");
+
     std::ifstream file("ocr_output.txt");
     if (!file.is_open()) return "";
     std::string text((std::istreambuf_iterator<char>(file)),
@@ -193,9 +222,10 @@ void gotoCoordinate(int gameX, int gameY) {
 }
 
 void panMap(int dx, int dy) {
-    int cx = SCREEN_W / 2, cy = SCREEN_H / 2;
-    adbSwipe(cx, cy, cx + dx, cy + dy, 400);
-    randomSleep(300, 500);
+    int cx = SCREEN_W / 4;  // 450
+    int cy = SCREEN_H / 4;  // 800
+    adbSwipe(cx, cy, cx + dx, cy + dy, 600);  // slower swipe = more control
+    randomSleep(500, 700);  // give map time to settle
 }
 
 // -------------------------------------------------------
@@ -204,18 +234,32 @@ void panMap(int dx, int dy) {
 
 int main() {
     srand(static_cast<unsigned int>(time(nullptr)));
+    // Add near the top of main()
+    std::vector<cv::Point> rejectedPositions;
 
-    // Load templates
-    cv::Mat tmplAttackBtn = cv::imread("attack_button.png");
-    cv::Mat tmplMarchBtn  = cv::imread("march_button.png");
-    cv::Mat tmplBaseIcon  = cv::imread("base_icon.png");
-    cv::Mat tmplBaseIcon2 = cv::imread("base_icon2.png");
+    auto isRejected = [&](cv::Point p) {
+        for (auto& r : rejectedPositions)
+            if (abs(r.x - p.x) < 50 && abs(r.y - p.y) < 50) return true;
+        return false;
+    };
+    cv::Mat tmplAttackBtn = cv::imread("Gen/attack_button.png");
+    cv::Mat tmplMarchBtn  = cv::imread("Gen/march_button.png");
+    cv::Mat tmplMarchBtn2 = cv::imread("Gen/march_button2.png");
+    cv::Mat tmplBaseIcon  = cv::imread("S2bases/base_icon.png");
+    cv::Mat tmplBaseIcon2 = cv::imread("S2bases/base_icon30.png");
+    cv::Mat tmplBaseIcon3 = cv::imread("S2bases/base_icon18fire.png");
+    cv::Mat tmplBaseIcon4 = cv::imread("S2bases/base_icon15.png");
+    cv::Mat tmplBaseIcon5 = cv::imread("S2bases/base_icon30fire.png");
 
     // Warn about missing templates but don't exit
     // so you can still build and test ADB connectivity
     if (tmplAttackBtn.empty()) std::cerr << "WARNING: attack_button.png not found\n";
     if (tmplMarchBtn.empty())  std::cerr << "WARNING: march_button.png not found\n";
     if (tmplBaseIcon.empty())  std::cerr << "WARNING: base_icon.png not found\n";
+    if (tmplMarchBtn2.empty()) std::cerr << "WARNING: base_icon30.png not found\n";
+    if (tmplBaseIcon3.empty()) std::cerr << "WARNING: base_icon18fire.png not found\n";
+    if (tmplBaseIcon4.empty()) std::cerr << "WARNING: base_icon15.png not found\n";
+    if (tmplBaseIcon5.empty()) std::cerr << "WARNING: base_icon30fire.png not found\n";
 
     BotState state  = BotState::FIND_TARGET;
     int zoneIndex   = 0;
@@ -250,10 +294,27 @@ int main() {
                 screen = cv::imread("screen.png");
             }
 
-           cv::Point basePos = findTemplate(screen, tmplBaseIcon, 0.50, "base_icon");
+           cv::Point basePos = findTemplate(screen, tmplBaseIcon, 0.7, "base_icon");
             if (basePos.x == -1)
-                basePos = findTemplate(screen, tmplBaseIcon2, 0.50, "base_icon2");
+                basePos = findTemplate(screen, tmplBaseIcon2, 0.7, "base_icon30");
+            if(basePos.x == -1)
+                basePos = findTemplate(screen, tmplBaseIcon3, 0.7, "base_icon18fire");
+            if(basePos.x == -1)
+                basePos = findTemplate(screen, tmplBaseIcon4, 0.75, "base_icon15");
+            if(basePos.x == -1)
+                basePos = findTemplate(screen, tmplBaseIcon5, 0.65, "base_icon30fire");
             if (basePos.x != -1) {
+                if (isRejected(basePos)) {
+                    g_lastBasePos = basePos;
+                    std::cout << "  Skipping already-rejected base at ("
+                            << basePos.x << "," << basePos.y << ")\n";
+                    // pan and try again
+                    int panDirs[4][2] = {{80,0},{0,80},{-80,0},{0,-80}};
+                    int dir = panCount % 4;
+                    panMap(panDirs[dir][0], panDirs[dir][1]);
+                    panCount++;
+                    break;
+                }
                 std::cout << "  Base found at ("
                           << basePos.x << "," << basePos.y << ") tapping...\n";
                 adbTap(basePos.x + tmplBaseIcon.cols / 2,
@@ -262,7 +323,7 @@ int main() {
                 state = BotState::VERIFY_TARGET;
             } else {
                 // Pan in a cross pattern around current zone
-                int panDirs[4][2] = {{150,0},{0,150},{-150,0},{0,-150}};
+                int panDirs[4][2] = {{400,0},{0,400},{-400,0},{0,-400}};
                 int dir = panCount % 4;
                 panMap(panDirs[dir][0], panDirs[dir][1]);
                 panCount++;
@@ -282,12 +343,16 @@ int main() {
             std::cout << "  OCR result: " << text.substr(0, 80) << "\n";
 
             if (containsTarget(text)) {
+                rejectedPositions.clear();  // clear on successful attack
+                state = BotState::ATTACK;
+                
                 std::cout << "  Target confirmed!\n";
                 state = BotState::ATTACK;
             } else {
-                std::cout << "  Not a target, closing popup.\n";
-                adbTap(50, 400);
-                randomSleep(400, 600);
+                std::cout << "  Not a target, blacklisting position.\n";
+                rejectedPositions.push_back(g_lastBasePos);
+                adbTap(10, 610);
+
                 state = BotState::FIND_TARGET;
             }
             break;
@@ -296,7 +361,7 @@ int main() {
         case BotState::RUN: {
             std::cout << "[RUN] Running in test mode...\n";
             adbTap(850, 1400);
-            
+
 
             std::this_thread::sleep_for(std::chrono::seconds(10));
             break;
@@ -309,7 +374,7 @@ int main() {
             captureScreen();
             cv::Mat scr = cv::imread("screen.png");
 
-            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.70, "attack_btn");
+            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.55, "attack_btn");
             if (attackPos.x == -1) {
                 std::cout << "  Attack button not found, retrying...\n";
                 state = BotState::FIND_TARGET;
@@ -323,13 +388,11 @@ int main() {
             captureScreen();
             scr = cv::imread("screen.png");
 
-            // OCR the march screen to get travel time
-            std::string marchText = ocrScreen("screen.png");
-            int marchMs = parseTimeToMs(marchText);
-            std::cout << "  March time detected: " << marchMs / 1000 << "s\n";
 
             // Find and tap March button
-            cv::Point marchPos = findTemplate(scr, tmplMarchBtn, 0.80, "march_btn");
+            cv::Point marchPos = findTemplate(scr, tmplMarchBtn, 0.45, "march_btn");
+            if(marchPos.x == -1)
+                marchPos = findTemplate(scr, tmplMarchBtn2, 0.45, "march_btn2");
             if (marchPos.x != -1) {
                 adbTap(marchPos.x + tmplMarchBtn.cols / 2 + 30,
                     marchPos.y + tmplMarchBtn.rows / 2 + 100);
@@ -340,11 +403,19 @@ int main() {
                 state = BotState::FIND_TARGET;
                 break;
             }
+            int marchMs = 20000;
+            for (int attempt = 0; attempt < 4; attempt++) {
+                std::string marchText = ocrScreenTimer("screen.png");
+                marchMs = parseTimeToMs(marchText);
+                std::cout << "  [OCR] attempt=" << attempt
+                        << " raw=[" << marchText << "] -> " << marchMs / 1000 << "s\n";
+                if (marchMs != 20000) break;
+                randomSleep(800, 1000);
+                captureScreen();
+            }
 
-            // Wait for march travel time + 3 second buffer for combat
-            int waitMs = marchMs + 1000;
-            std::cout << "  Waiting " << waitMs / 1000 << "s for squad to arrive...\n";
-            std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+            std::cout << "  March time: " << marchMs / 1000 << "s\n";
+            std::this_thread::sleep_for(std::chrono::milliseconds(marchMs));
 
             state = BotState::CHECK_HP;
             break;
@@ -353,10 +424,6 @@ int main() {
         case BotState::CHECK_HP: {
             std::cout << "[CHECK_HP] Tapping base at known center position...\n";
 
-            // Dismiss any open UI first (teleport popup etc)
-            adbTap(50, 300);
-            randomSleep(500, 800);
-
             // Tap the base — game centers it at (450, 720) after march
             adbTap(450, 720);
             randomSleep(1500, 2000);
@@ -364,7 +431,7 @@ int main() {
             // Check if attack button appeared
             captureScreen();
             cv::Mat scr = cv::imread("screen.png");
-            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.75, "attack_btn");
+            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.55, "attack_btn");
             if (attackPos.x == -1) {
                 std::cout << "  No attack button — base destroyed.\n";
                 state = BotState::TARGET_DEAD;
