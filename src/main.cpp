@@ -40,6 +40,8 @@ enum class BotState {
     FIND_TARGET,
     VERIFY_TARGET,
     ATTACK,
+    CHECK_STAMINA,
+    GET_STAMINA,
     CHECK_HP,
     TARGET_DEAD, 
     RUN
@@ -225,7 +227,7 @@ void panMap(int dx, int dy) {
     int cx = SCREEN_W / 4;  // 450
     int cy = SCREEN_H / 4;  // 800
     adbSwipe(cx, cy, cx + dx, cy + dy, 600);  // slower swipe = more control
-    randomSleep(500, 700);  // give map time to settle
+    randomSleep(200, 300);  // give map time to settle
 }
 
 // -------------------------------------------------------
@@ -242,7 +244,7 @@ int main() {
             if (abs(r.x - p.x) < 50 && abs(r.y - p.y) < 50) return true;
         return false;
     };
-    cv::Mat tmplAttackBtn = cv::imread("Gen/attack_button.png");
+    cv::Mat tmplAttackBtn = cv::imread("Gen/attack_button2.png");
     cv::Mat tmplMarchBtn  = cv::imread("Gen/march_button.png");
     cv::Mat tmplMarchBtn2 = cv::imread("Gen/march_button2.png");
     cv::Mat tmplBaseIcon  = cv::imread("S2bases/base_icon.png");
@@ -250,6 +252,7 @@ int main() {
     cv::Mat tmplBaseIcon3 = cv::imread("S2bases/base_icon18fire.png");
     cv::Mat tmplBaseIcon4 = cv::imread("S2bases/base_icon15.png");
     cv::Mat tmplBaseIcon5 = cv::imread("S2bases/base_icon30fire.png");
+    cv::Mat tmplStamina  = cv::imread("Gen/stamina.png");
 
     // Warn about missing templates but don't exit
     // so you can still build and test ADB connectivity
@@ -260,6 +263,7 @@ int main() {
     if (tmplBaseIcon3.empty()) std::cerr << "WARNING: base_icon18fire.png not found\n";
     if (tmplBaseIcon4.empty()) std::cerr << "WARNING: base_icon15.png not found\n";
     if (tmplBaseIcon5.empty()) std::cerr << "WARNING: base_icon30fire.png not found\n";
+    if (tmplStamina.empty())  std::cerr << "WARNING: stamina.png not found\n";
 
     BotState state  = BotState::FIND_TARGET;
     int zoneIndex   = 0;
@@ -302,7 +306,7 @@ int main() {
             if(basePos.x == -1)
                 basePos = findTemplate(screen, tmplBaseIcon4, 0.75, "base_icon15");
             if(basePos.x == -1)
-                basePos = findTemplate(screen, tmplBaseIcon5, 0.65, "base_icon30fire");
+                basePos = findTemplate(screen, tmplBaseIcon5, 0.75, "base_icon30fire");
             if (basePos.x != -1) {
                 if (isRejected(basePos)) {
                     g_lastBasePos = basePos;
@@ -323,7 +327,7 @@ int main() {
                 state = BotState::VERIFY_TARGET;
             } else {
                 // Pan in a cross pattern around current zone
-                int panDirs[4][2] = {{400,0},{0,400},{-400,0},{0,-400}};
+                int panDirs[4][2] = {{800,0},{0,800},{-800,0},{0,-800}};
                 int dir = panCount % 4;
                 panMap(panDirs[dir][0], panDirs[dir][1]);
                 panCount++;
@@ -341,19 +345,20 @@ int main() {
             std::cout << "[VERIFY] Running OCR on popup...\n";
             std::string text = ocrScreen("screen.png");
             std::cout << "  OCR result: " << text.substr(0, 80) << "\n";
+            state = BotState::ATTACK;
 
             if (containsTarget(text)) {
                 rejectedPositions.clear();  // clear on successful attack
                 state = BotState::ATTACK;
-                
-                std::cout << "  Target confirmed!\n";
-                state = BotState::ATTACK;
+
             } else {
-                std::cout << "  Not a target, blacklisting position.\n";
-                rejectedPositions.push_back(g_lastBasePos);
+                state = BotState::ATTACK;
+                //std::cout << "  Not a target, blacklisting position.\n";
+                /*rejectedPositions.push_back(g_lastBasePos);
+                state = BotState::ATTACK;
                 adbTap(10, 610);
 
-                state = BotState::FIND_TARGET;
+                state = BotState::FIND_TARGET;*/
             }
             break;
         }
@@ -369,12 +374,12 @@ int main() {
 
         case BotState::ATTACK: {
             std::cout << "[ATTACK] Sending Squad 1...\n";
-            randomSleep(1500, 2000);
+            randomSleep(100, 200);
 
             captureScreen();
             cv::Mat scr = cv::imread("screen.png");
 
-            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.55, "attack_btn");
+            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.45, "attack_btn");
             if (attackPos.x == -1) {
                 std::cout << "  Attack button not found, retrying...\n";
                 state = BotState::FIND_TARGET;
@@ -382,27 +387,18 @@ int main() {
             }
             adbTap(attackPos.x + tmplAttackBtn.cols / 2,
                 attackPos.y + tmplAttackBtn.rows / 2 + 30);
-            randomSleep(1500, 2000);
+            randomSleep(100, 200);
 
             // Capture march screen and read the timer
             captureScreen();
             scr = cv::imread("screen.png");
 
 
-            // Find and tap March button
-            cv::Point marchPos = findTemplate(scr, tmplMarchBtn, 0.45, "march_btn");
-            if(marchPos.x == -1)
-                marchPos = findTemplate(scr, tmplMarchBtn2, 0.45, "march_btn2");
-            if (marchPos.x != -1) {
-                adbTap(marchPos.x + tmplMarchBtn.cols / 2 + 30,
-                    marchPos.y + tmplMarchBtn.rows / 2 + 100);
-                randomSleep(600, 900);
-                std::cout << "  Marching!\n";
-            } else {
-                std::cout << "  March button not found!\n";
-                state = BotState::FIND_TARGET;
-                break;
-            }
+            //Why the fuck did i have this be a search for function instead
+            //of one line since the march button is always in the same place
+            //i dont fucking know
+            //fuck my big chungus life
+            adbTap(500, 1200);
             int marchMs = 20000;
             for (int attempt = 0; attempt < 4; attempt++) {
                 std::string marchText = ocrScreenTimer("screen.png");
@@ -421,17 +417,55 @@ int main() {
             break;
         }
 
+        case BotState::CHECK_STAMINA: {
+            std::cout << "[CHECK_STAMINA] Checking if we have enough stamina...\n";
+            // Implementation for checking stamina
+
+            for (int attempt = 0; attempt < 2; attempt++) {
+                std::string marchText = ocrScreenTimer("screen.png");
+                int stamina = parseTimeToMs(marchText);
+                std::cout << "  Stamina left" << stamina
+                        << " raw=[" << stamina << "]\n";
+                if (stamina == 0) state = BotState::GET_STAMINA;
+                else break;
+                captureScreen();
+            }
+
+            state = BotState::CHECK_HP;
+            break;
+        }
+
+        case BotState::GET_STAMINA: {
+            std::cout << "[GET_STAMINA] Using stamina potion...\n";
+            adbTap(850, 1400);
+
+            cv::Point staminaPos = findTemplate(cv::imread("screen.png"), tmplStamina, 0.5, "stamina");
+            if (staminaPos.x != -1) {
+                adbTap(staminaPos.x + tmplStamina.cols / 2 + 30,
+                    staminaPos.y + tmplStamina.rows / 2 + 30);
+                randomSleep(100, 200);
+                std::cout << "  Stamina potion used!\n";
+            } else {
+                std::cout << "  Stamina potion not found!\n";
+            }
+
+            adbTap(20, 1510);
+            state = BotState::CHECK_HP;
+
+            break;
+        }
+
         case BotState::CHECK_HP: {
             std::cout << "[CHECK_HP] Tapping base at known center position...\n";
 
             // Tap the base — game centers it at (450, 720) after march
             adbTap(450, 720);
-            randomSleep(1500, 2000);
+            randomSleep(150, 200);
 
             // Check if attack button appeared
             captureScreen();
             cv::Mat scr = cv::imread("screen.png");
-            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.55, "attack_btn");
+            cv::Point attackPos = findTemplate(scr, tmplAttackBtn, 0.4, "attack_btn");
             if (attackPos.x == -1) {
                 std::cout << "  No attack button — base destroyed.\n";
                 state = BotState::TARGET_DEAD;

@@ -101,11 +101,11 @@ int main(int argc, char* argv[]) {
     cv::Mat display = screen.clone();
 
     std::vector<Template> templates = {
-        { "base_icon",       "S2bases/base_icon.png",       0.60 },
+        { "base_icon",       "S2bases/base_icon24.png",       0.60 },
         { "base_icon2",      "S2bases/base_icon2.png",      0.60 },
         { "base_icon18fire", "S2bases/base_icon18fire.png", 0.60 },
         { "base_icon30fire", "S2bases/base_icon30.png",     0.60 },
-        { "attack_button",   "Gen/attack_button.png",       0.75 },
+        { "attack_button2",   "Gen/attack_button.png",       0.75 },
         { "march_button",    "Gen/march_button2.png",       0.80 },
     };
 
